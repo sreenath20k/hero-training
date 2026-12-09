@@ -3,8 +3,9 @@
 // plan.js = the program (data) · storage.js = saving/loading
 // ============================================================
 import {EQ,EQ_DEF,MUS,X,DAYS,RUN,DN} from './plan.js';
-import {loadState,saveState,migrate,normalize,downloadBackup} from './storage.js';
-const APP_VERSION='1.0.0';
+import {loadState,saveState,migrate,normalize,downloadBackup,hasFiles,writeDocFile,autoFileBackup,SCHEMA} from './storage.js';
+import {markChanged,syncNow,fetchBackup,status as syncStatus,onStatusChange,autoRetry,isNative} from './sync.js';
+const APP_VERSION='1.1.1';
 
 /* ---------- utils & state ---------- */
 const $=s=>document.querySelector(s);
@@ -17,10 +18,10 @@ const monOf=s=>{const d=pd(s);return addD(s,-((d.getDay()+6)%7))};
 const fdate=s=>pd(s).toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short'});
 const mmss=sec=>{sec=Math.max(0,Math.round(sec));return Math.floor(sec/60)+':'+pad(sec%60)};
 const TODAY=()=>ymd(new Date());
-const DEF_SET={name:'Sreenath',height:175,weight:81,start:'2026-12-07',eq:{...EQ_DEF},sound:true,style:'pyramid',anchor:{d:'2026-12-08',w:1},goal:75,rate:0.5,wstart:'2026-12-09'};
+const DEF_SET={name:'Sreenath',height:175,weight:81,start:'2026-12-07',eq:{...EQ_DEF},sound:true,style:'pyramid',anchor:{d:'2026-12-08',w:1},goal:75,rate:0.5,wstart:'2026-12-09',sheetUrl:'',sheetSecret:''};
 let S=loadState(DEF_SET,EQ_DEF);
-const syncMsg='Saved on this phone only. Download a backup every week or two';
-function save(){saveState(S)}
+// Every change: save on the phone, back up to a file (Android app), and queue a sync to the Google Sheet.
+function save(){saveState(S);autoFileBackup(S);markChanged(S)}
 
 /* ---------- weight goal ---------- */
 function trendW(){const ws=Object.entries(S.weights).sort();if(!ws.length)return +S.settings.weight;const lastD=ws[ws.length-1][0],rec=ws.filter(([d])=>d>addD(lastD,-7)).map(x=>+x[1]);return rec.reduce((a,b)=>a+b,0)/rec.length}
@@ -209,7 +210,13 @@ function setupV(){const s=S.settings;
   <label class="chk"><input type="checkbox" data-set="sound"${s.sound?' checked':''}> Beep and vibrate when rest ends</label></div>
   <div class="card"><h3>Equipment in your gym</h3><div class="mute small">Untick anything your gym doesn't have; exercises switch to an alternative.</div>
   ${Object.entries(EQ).map(([k,n])=>`<label class="chk"><input type="checkbox" data-eq="${k}"${s.eq[k]?' checked':''}> ${n}</label>`).join('')}</div>
-  <div class="card"><h3>Your data</h3><p class="mute small">${esc(syncMsg)}.</p><div class="row"><button class="btn" data-act="download">Download backup</button><label class="btn" style="display:inline-flex;align-items:center">Restore from file<input type="file" id="impfile" accept="application/json,.json" hidden></label><span class="mute small" id="cmsg"></span></div>
+  <div class="card"><h3>Google Sheet (your permanent history)</h3>
+  <p class="mute small">Every workout, run and weigh-in is copied to your own Google Sheet, so your progress is safe even if you lose the phone. Setup steps: <b>google-sheet/SETUP.md</b> in the project.</p>
+  <label class="f">Web app link (from Apps Script → Deploy)<input data-set="sheetUrl" value="${esc(s.sheetUrl)}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" spellcheck="false"></label>
+  <label class="f" style="margin-top:8px">Secret (same as SECRET in Code.gs)<input data-set="sheetSecret" value="${esc(s.sheetSecret)}" autocomplete="off" spellcheck="false"></label>
+  <p class="small" id="sstat" style="margin:10px 0">${esc(syncStatus(S).text)}</p>
+  <div class="row"><button class="btn pri" data-act="syncnow">Sync now</button><button class="btn" data-act="sheetrestore">Restore from Google Sheet</button></div></div>
+  <div class="card"><h3>Backup files</h3><p class="mute small">${hasFiles()?'The app also keeps a copy in your phone\'s <b>Documents/HeroTraining</b> folder, updated after every change.':'Download a backup file now and then as an extra copy.'}</p><div class="row"><button class="btn" data-act="download">${hasFiles()?'Save backup file now':'Download backup'}</button><label class="btn" style="display:inline-flex;align-items:center">Restore from file<input type="file" id="impfile" accept="application/json,.json" hidden></label><span class="mute small" id="cmsg"></span></div>
   <textarea id="imp" placeholder="Or paste a backup here (for example from the old Claude version: Setup → Copy backup)" style="margin-top:10px"></textarea><div class="row" style="margin-top:8px"><button class="btn" data-act="import">Restore pasted backup</button></div>
   <p class="mute small">App version ${APP_VERSION}</p></div>`;
 }
@@ -249,7 +256,9 @@ document.addEventListener('click',ev=>{
   if(a==='saverun'){const km=parseFloat($('#rkm').value),min=parseFloat($('#rmin').value);S.runs[t]={type:$('#rtype').value,km:isNaN(km)?'':km,min:isNaN(min)?'':min,rpe:$('#rfeel').value.trim()};save('r-'+t);render();return}
   if(a==='savebw'){const v=parseFloat($('#bw').value);if(v>30&&v<250){S.weights[t]=v;save('w-'+t);render()}return}
   if(a==='del'){const k=b.dataset.k;if(delArm!==k){delArm=k;render();return}delArm=null;if(k[0]==='s')delete S.sessions[k.slice(2)];else delete S.runs[k.slice(2)];save(k);render();return}
-  if(a==='download'){downloadBackup(S);$('#cmsg').textContent='Saved to your Downloads.';return}
+  if(a==='download'){if(hasFiles()){const d=new Date(),p=n=>String(n).padStart(2,'0');writeDocFile(`hero-training-backup-${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}.json`,JSON.stringify({...S,schema:SCHEMA},null,1)).then(f=>{$('#cmsg').textContent='Saved to '+f},e=>{$('#cmsg').textContent='Could not save: '+e.message})}else{downloadBackup(S);$('#cmsg').textContent='Saved to your Downloads.'}return}
+  if(a==='syncnow'){$('#sstat').textContent='Syncing…';syncNow(S,APP_VERSION).then(o=>{$('#sstat').textContent='Synced: '+Object.entries(o.rows||{}).map(([k,v])=>v+' '+k.toLowerCase()).join(', ')+'.'},e=>{$('#sstat').textContent='Sync failed: '+e.message});return}
+  if(a==='sheetrestore'){if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Tap again: replaces this phone\'s data';return}$('#sstat').textContent='Downloading from your Sheet…';fetchBackup(S).then(d=>{const keep={sheetUrl:S.settings.sheetUrl,sheetSecret:S.settings.sheetSecret};applyBackup(d);Object.assign(S.settings,keep);saveState(S);render()},e=>{$('#sstat').textContent='Restore failed: '+e.message});return}
   if(a==='import'){try{applyBackup(JSON.parse($('#imp').value))}catch(e){$('#imp').value='';$('#imp').placeholder='That doesn\'t look like a backup from this app.'}return}
 });
 document.addEventListener('change',ev=>{
@@ -266,11 +275,15 @@ render();
 
 /* ---------- keep the screen on during a workout ---------- */
 let lock=null;
-async function keepAwake(on){try{if(on&&'wakeLock' in navigator)lock=await navigator.wakeLock.request('screen');else if(!on&&lock){await lock.release();lock=null}}catch(e){}}
+async function keepAwake(on){const KA=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.KeepAwake;if(isNative()&&KA){try{on?await KA.keepAwake():await KA.allowSleep()}catch(e){}return}try{if(on&&'wakeLock' in navigator)lock=await navigator.wakeLock.request('screen');else if(!on&&lock){await lock.release();lock=null}}catch(e){}}
 document.addEventListener('visibilitychange',()=>{const s=S.sessions[TODAY()];if(document.visibilityState==='visible'&&s&&s.start&&!s.end)keepAwake(true)});
 
 /* ---------- offline support + updates ---------- */
-if('serviceWorker' in navigator){
+onStatusChange(()=>{const el=$('#sstat');if(el)el.textContent=syncStatus(S).text});
+autoRetry(()=>S);
+
+/* ---------- offline support + updates (website only; the Android app ships its files inside) ---------- */
+if('serviceWorker' in navigator&&!isNative()){
   navigator.serviceWorker.register('./sw.js').then(reg=>{
     const show=w=>{$('#toast').classList.add('on');$('#toastbtn').onclick=()=>w.postMessage('skip')};
     if(reg.waiting&&navigator.serviceWorker.controller)show(reg.waiting);

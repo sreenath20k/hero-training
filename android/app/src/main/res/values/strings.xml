@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Hero Training</string>
+    <string name="title_activity_main">Hero Training</string>
+    <string name="package_name">com.sreenath.herotraining</string>
+    <string name="custom_url_scheme">com.sreenath.herotraining</string>
+</resources>

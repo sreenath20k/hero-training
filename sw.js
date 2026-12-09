@@ -4,12 +4,12 @@
 // you're online), fall back to the cached copy when offline.
 // AFTER EVERY CHANGE YOU PUSH: bump VERSION below so phones pick it up.
 // ============================================================
-const VERSION = 'v1.0.0';
+const VERSION = 'v1.1.1';
 const CACHE = 'hero-training-' + VERSION;
 
 const FILES = [
   './', './index.html', './manifest.webmanifest',
-  './css/style.css', './js/app.js', './js/plan.js', './js/storage.js',
+  './css/style.css', './js/app.js', './js/plan.js', './js/storage.js', './js/sync.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png',
   './fonts/bangers-400.woff2', './fonts/barlow-400.woff2', './fonts/barlow-600.woff2',
   './fonts/barlow-700.woff2', './fonts/barlow-condensed-700.woff2',

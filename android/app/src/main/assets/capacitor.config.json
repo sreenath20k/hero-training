@@ -1,0 +1,13 @@
+{
+	"appId": "com.sreenath.herotraining",
+	"appName": "Hero Training",
+	"webDir": "www",
+	"android": {
+		"backgroundColor": "#ff5a1f"
+	},
+	"plugins": {
+		"CapacitorHttp": {
+			"enabled": true
+		}
+	}
+}

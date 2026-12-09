@@ -51,3 +51,29 @@ export function downloadBackup(S) {
   document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
+
+// ---------- Android app only: backup files in the phone's Documents folder ----------
+// Uses Capacitor's Filesystem plugin, which exists only inside the Android app.
+const FS = () => window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.Filesystem;
+export const hasFiles = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && FS());
+
+export async function writeDocFile(name, text) {
+  const fs = FS(); if (!fs) throw new Error('Files are only available in the Android app');
+  await fs.writeFile({ path: 'HeroTraining/' + name, data: text, directory: 'DOCUMENTS', encoding: 'utf8', recursive: true });
+  return 'Documents/HeroTraining/' + name;
+}
+
+// Called after every save (debounced): keeps "latest" up to date plus one file per day.
+let fileTimer = null;
+export function autoFileBackup(S) {
+  if (!hasFiles()) return;
+  clearTimeout(fileTimer);
+  fileTimer = setTimeout(async () => {
+    const text = JSON.stringify({ ...S, schema: SCHEMA });
+    const d = new Date(), pad = n => String(n).padStart(2, '0');
+    try {
+      await writeDocFile('hero-training-latest.json', text);
+      await writeDocFile(`daily/hero-training-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}.json`, text);
+    } catch (e) { console.warn('File backup failed', e); }
+  }, 3000);
+}
